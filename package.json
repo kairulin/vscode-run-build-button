@@ -1,0 +1,77 @@
+{
+	"name": "run-build-button",
+	"displayName": "run-build-button",
+	"publisher": "kairu-lin",
+	"description": "Add a button to run build command",
+	"version": "0.0.1",
+	"engines": {
+		"vscode": "^1.107.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"activationEvents": [
+		"onStartupFinished",
+		"workspaceContains:package.json"
+	],
+	"main": "./extension.js",
+	"contributes": {
+		"commands": [
+			{
+				"command": "runBuildButton.runBUild",
+				"title": "Run Build"
+			},
+			{
+				"command": "runBuildButton.stopBuild",
+				"title": "Stop Build"
+			}
+		],
+		"configuration": {
+			"title": "Run Build Button",
+			"properties": {
+				"runBuildButton.packageManager": {
+					"type": "string",
+					"default": "auto",
+					"enum": [
+						"auto",
+						"npm",
+						"pnpm",
+						"yarn"
+					],
+					"description": "選擇執行 build 的 show command：auto 會依 lockfile 偵測（pnpm-lock.yaml / yarn.lock / package-lock.json）"
+				},
+				"runBuildButton.script": {
+					"type": "string",
+					"default": "build",
+					"description": "要執行的 npm script 名稱（例如 build / dev / test）"
+				},
+				"runBuildButton.args": {
+					"type": "array",
+					"default": [],
+					"items": {
+						"type": "string"
+					},
+					"description": "附加參數（例如 [\"--\", \"--mode\", \"dev\"]）。會接在 run <script> 後面"
+				},
+				"runBuildButton.terminalName": {
+					"type": "string",
+					"default": "Run Build",
+					"description": "顯示用名稱（會寫在 task detail）"
+				}
+			}
+		}
+	},
+	"scripts": {
+		"lint": "eslint .",
+		"pretest": "npm run lint",
+		"test": "vscode-test"
+	},
+	"devDependencies": {
+		"@types/vscode": "^1.107.0",
+		"@types/mocha": "^10.0.10",
+		"@types/node": "22.x",
+		"eslint": "^9.39.2",
+		"@vscode/test-cli": "^0.0.12",
+		"@vscode/test-electron": "^2.5.2"
+	}
+}
