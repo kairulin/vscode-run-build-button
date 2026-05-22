@@ -1,34 +1,34 @@
 # Run Build Button
 
-在 VS Code 狀態列提供一個「Run Build」按鈕，  
-一鍵執行目前專案的 build 指令，適合前端開發流程。
+Add status bar buttons in VS Code for package scripts:
 
-## Features
-
-- 狀態列一鍵執行 build
-- 自動偵測 npm / pnpm / yarn
-- 只在 workspace 有 package.json 時顯示
-- build 執行中可顯示 Stop
-- build 結束自動切回 Run
+- `Run Build` runs the configured build script, defaulting to `build`.
+- `Run Dev` runs `dev` when it exists, or `Run Serve` runs `serve` when the project has no `dev` script.
+- Running buttons switch to `Stop Build`, `Stop Dev`, or `Stop Serve` so you can terminate the task.
+- Package manager detection supports `npm`, `pnpm`, and `yarn`.
 
 ## Extension Settings
 
-此 extension 提供以下設定：
-
-- `runBuildButton.script`  
-  要執行的 npm script（預設：`build`）
-
-- `runBuildButton.packageManager`  
-  使用的套件管理器（`auto` / `npm` / `pnpm` / `yarn`）
-
-- `runBuildButton.args`  
-  傳給 script 的額外參數陣列
+- `runBuildButton.packageManager`
+  - `auto`, `npm`, `pnpm`, or `yarn`
+- `runBuildButton.script`
+  - Build script name. Default: `build`
+- `runBuildButton.args`
+  - Extra build arguments. Example: `["--", "--mode", "production"]`
+- `runBuildButton.terminalName`
+  - Build task detail label. Default: `Run Build`
+- `runBuildButton.devScript`
+  - Dev/serve script name. Default: `auto`, which tries `dev` first and then `serve`
+- `runBuildButton.devArgs`
+  - Extra dev arguments. Example: `["--", "--host", "0.0.0.0"]`
+- `runBuildButton.devTerminalName`
+  - Dev/serve task detail label. Default: empty, which follows the detected script label such as `Run Dev` or `Run Serve`
 
 ## Usage
 
-1. 用 VS Code 開啟含有 `package.json` 的專案
-2. 右下角狀態列會出現 ▶ Run Build
-3. 點擊即可執行 build
+1. Open a workspace that contains `package.json`.
+2. Click `Run Build`, `Run Dev`, or `Run Serve` in the VS Code status bar.
+3. Click the same button again when it shows `Stop Build`, `Stop Dev`, or `Stop Serve` to terminate that task.
 
 ---
 

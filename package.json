@@ -2,8 +2,8 @@
 	"name": "run-build-button",
 	"displayName": "run-build-button",
 	"publisher": "kairu-lin",
-	"description": "Add a button to run build command",
-	"version": "0.0.1",
+	"description": "Add status bar buttons to run build and dev/serve commands",
+	"version": "0.1.0",
 	"engines": {
 		"vscode": "^1.107.0"
 	},
@@ -18,12 +18,20 @@
 	"contributes": {
 		"commands": [
 			{
-				"command": "runBuildButton.runBUild",
+				"command": "runBuildButton.runBuild",
 				"title": "Run Build"
 			},
 			{
 				"command": "runBuildButton.stopBuild",
 				"title": "Stop Build"
+			},
+			{
+				"command": "runBuildButton.runDev",
+				"title": "Run Dev/Serve"
+			},
+			{
+				"command": "runBuildButton.stopDev",
+				"title": "Stop Dev/Serve"
 			}
 		],
 		"configuration": {
@@ -38,12 +46,12 @@
 						"pnpm",
 						"yarn"
 					],
-					"description": "選擇執行 build 的 show command：auto 會依 lockfile 偵測（pnpm-lock.yaml / yarn.lock / package-lock.json）"
+					"description": "Package manager used to run scripts. Auto detects pnpm-lock.yaml, yarn.lock, or package-lock.json."
 				},
 				"runBuildButton.script": {
 					"type": "string",
 					"default": "build",
-					"description": "要執行的 npm script 名稱（例如 build / dev / test）"
+					"description": "Package script used by the Run Build button."
 				},
 				"runBuildButton.args": {
 					"type": "array",
@@ -51,12 +59,30 @@
 					"items": {
 						"type": "string"
 					},
-					"description": "附加參數（例如 [\"--\", \"--mode\", \"dev\"]）。會接在 run <script> 後面"
+					"description": "Extra arguments passed after the build script, for example [\"--\", \"--mode\", \"production\"]."
 				},
 				"runBuildButton.terminalName": {
 					"type": "string",
 					"default": "Run Build",
-					"description": "顯示用名稱（會寫在 task detail）"
+					"description": "Task detail label for the Run Build command."
+				},
+				"runBuildButton.devScript": {
+					"type": "string",
+					"default": "auto",
+					"description": "Package script used by the Run Dev/Serve button. Auto tries dev first, then serve."
+				},
+				"runBuildButton.devArgs": {
+					"type": "array",
+					"default": [],
+					"items": {
+						"type": "string"
+					},
+					"description": "Extra arguments passed after the dev script, for example [\"--\", \"--host\", \"0.0.0.0\"]."
+				},
+				"runBuildButton.devTerminalName": {
+					"type": "string",
+					"default": "",
+					"description": "Task detail label for the Run Dev/Serve command. Empty uses the detected script label, such as Run Dev or Run Serve."
 				}
 			}
 		}

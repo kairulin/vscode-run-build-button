@@ -2,39 +2,66 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 
-/*
-Command   = 使用者「要做什麼」
-Setting   = 使用者「怎麼做」
-Task      = VS Code「幫你做」
-Terminal  = Task 的一種呈現方式
-*/
 const EXT_ID = 'runBuildButton';
 const TASK_TYPE = 'run-build-button';
-const TASK_NAME = 'Build';
+
+const ACTIONS = {
+	build: {
+		taskName: 'Build',
+		runCommand: `${EXT_ID}.runBuild`,
+		stopCommand: `${EXT_ID}.stopBuild`,
+		defaultScript: 'build',
+		scriptConfig: 'script',
+		argsConfig: 'args',
+		terminalNameConfig: 'terminalName',
+		defaultTerminalName: 'Run Build',
+		runText: '$(play) Run Build',
+		stopText: '$(debug-stop) Stop Build',
+		color: '#5e58adff',
+		priority: 98
+	},
+	dev: {
+		taskName: 'Dev',
+		runCommand: `${EXT_ID}.runDev`,
+		stopCommand: `${EXT_ID}.stopDev`,
+		defaultScript: 'auto',
+		fallbackScript: 'dev',
+		autoScripts: ['dev', 'serve'],
+		scriptConfig: 'devScript',
+		argsConfig: 'devArgs',
+		terminalNameConfig: 'devTerminalName',
+		defaultTerminalName: '',
+		color: '#2e7d32',
+		priority: 97
+	}
+};
 
 function activate(context) {
-	const btn = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 98);
-	// 記住目前 extension 的狀態
+	const buttons = Object.fromEntries(
+		Object.entries(ACTIONS).map(([key, action]) => [
+			key,
+			vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, action.priority)
+		])
+	);
+
 	const state = {
-		running: false, // 現在是不是正在 build
-		runningExecution: null, // VS Code Task 的「執行實體」
-		folder: null // 這次 build 是在哪個 workspace folder 跑的
+		folder: null,
+		build: { running: false, runningExecution: null },
+		dev: { running: false, runningExecution: null }
 	};
-	// 設定的唯一入口
+
 	const getConfig = () => vscode.workspace.getConfiguration(EXT_ID);
 
 	const pickFolder = () => {
 		const folders = vscode.workspace.workspaceFolders;
 		if (!folders || !folders.length) return null;
 
-		// 優先用目前正在編輯的檔案所在的 workspace folder
 		const activeUri = vscode.window.activeTextEditor?.document?.uri;
 		if (activeUri) {
 			const hit = vscode.workspace.getWorkspaceFolder(activeUri);
 			if (hit) return hit;
 		}
 
-		// 否則用第一個
 		return folders[0];
 	};
 
@@ -44,13 +71,22 @@ function activate(context) {
 		return fs.existsSync(pkg);
 	};
 
+	const readPackageJson = (folder) => {
+		if (!folder) return null;
+		const pkg = path.join(folder.uri.fsPath, 'package.json');
+
+		try {
+			return JSON.parse(fs.readFileSync(pkg, 'utf8'));
+		} catch {
+			return null;
+		}
+	};
+
 	const detectPackageManager = (folder) => {
-		// 設定優先
 		const cfg = getConfig();
 		const pm = (cfg.get('packageManager', 'auto') || 'auto').toLowerCase();
 		if (pm !== 'auto') return pm;
 
-		// auto：看 lockfile
 		const root = folder?.uri?.fsPath;
 		if (!root) return 'npm';
 
@@ -58,23 +94,31 @@ function activate(context) {
 		if (fs.existsSync(path.join(root, 'yarn.lock'))) return 'yarn';
 		if (fs.existsSync(path.join(root, 'package-lock.json'))) return 'npm';
 
-		// 沒 lockfile 就用 npm
 		return 'npm';
 	};
-	// pm(package manager) = 'npm'
-	// script = 'build'
-	// extraArgs = ['--', '--mode', 'dev']
-	// 輸出 ['run', 'build', '--', '--mode', 'dev']
-	const buildArgsByPM = (pm, script, extraArgs) => {
+
+	const buildArgs = (script, extraArgs) => {
 		const args = Array.isArray(extraArgs) ? extraArgs.filter(Boolean) : [];
-		// 一律使用 run <script>，兼容性最好
 		return ['run', script, ...args];
 	};
 
-	// 把設定組成一行字，顯示在 tooltip 例如: pnpm run build -- --mode dev
-	const getBuildCommandLabel = (pm, script, args) => {
-		const full = [pm, ...buildArgsByPM(pm, script, args)].join(' ');
-		return full.trim();
+	const getCommandLabel = (pm, script, args) => [pm, ...buildArgs(script, args)].join(' ').trim();
+
+	const toTitleCase = (value) => value.slice(0, 1).toUpperCase() + value.slice(1);
+
+	const resolveScript = (folder, action) => {
+		const cfg = getConfig();
+		const configuredScript = cfg.get(action.scriptConfig, action.defaultScript);
+		if (configuredScript && configuredScript !== 'auto') return configuredScript;
+
+		const scripts = readPackageJson(folder)?.scripts || {};
+		const detectedScript = action.autoScripts?.find((script) => Object.hasOwn(scripts, script));
+		return detectedScript || action.fallbackScript || action.defaultScript;
+	};
+
+	const getActionLabel = (action, script) => {
+		if (action.autoScripts?.includes(script)) return toTitleCase(script);
+		return action.taskName;
 	};
 
 	const ensureButtonVisibilityAndFolder = () => {
@@ -82,9 +126,10 @@ function activate(context) {
 		state.folder = folder;
 
 		if (!folder || !hasPackageJson(folder)) {
-			btn.hide();
+			Object.values(buttons).forEach((button) => button.hide());
 			return false;
 		}
+
 		return true;
 	};
 
@@ -94,38 +139,47 @@ function activate(context) {
 
 		const cfg = getConfig();
 		const pm = detectPackageManager(state.folder);
-		// cfg.get(key, defaultValue) 讀取 package.json 設定檔的 runBuildButton.script，沒有就預設 runBuildButton.script: build
-		const script = cfg.get('script', 'build');
-		const args = cfg.get('args', []);
-		const labelCmd = getBuildCommandLabel(pm, script, args);
 
-		if (state.running) {
-			btn.text = '$(debug-stop) Stop Build';
-			btn.tooltip = '停止 build（終止 VS Code Task）';
-			btn.command = `${EXT_ID}.stopBuild`;
-			btn.color = '#E53935';
-		} else {
-			btn.text = '$(play) Run Build';
-			btn.tooltip = `執行：${labelCmd}`;
-			btn.command = `${EXT_ID}.runBuild`;
-			btn.color = '#5e58adff';
+		for (const [key, action] of Object.entries(ACTIONS)) {
+			const button = buttons[key];
+			const script = resolveScript(state.folder, action);
+			const args = cfg.get(action.argsConfig, []);
+			const labelCmd = getCommandLabel(pm, script, args);
+			const label = getActionLabel(action, script);
+
+			if (state[key].running) {
+				button.text = `$(debug-stop) Stop ${label}`;
+				button.tooltip = `Stop ${label}`;
+				button.command = action.stopCommand;
+				button.color = '#E53935';
+			} else {
+				button.text = `$(play) Run ${label}`;
+				button.tooltip = labelCmd;
+				button.command = action.runCommand;
+				button.color = action.color;
+			}
+
+			button.show();
 		}
-
-		btn.show();
 	};
 
-	const buildTask = (folder) => {
+	const buildTask = (folder, key) => {
+		const action = ACTIONS[key];
 		const cfg = getConfig();
 		const pm = detectPackageManager(folder);
-		const script = cfg.get('script', 'build');
-		const args = cfg.get('args', []);
-		const terminalName = cfg.get('terminalName', 'Run Build');
-
-		const cmdArgs = buildArgsByPM(pm, script, args);
-		// 等於在終端機打： npm run build -- --mode dev
+		const script = resolveScript(folder, action);
+		const args = cfg.get(action.argsConfig, []);
+		const cmdArgs = buildArgs(script, args);
+		const label = getActionLabel(action, script);
+		const terminalName = cfg.get(action.terminalNameConfig, action.defaultTerminalName) || `Run ${label}`;
 		const exec = new vscode.ShellExecution(pm, cmdArgs, { cwd: folder.uri.fsPath });
-
-		const task = new vscode.Task({ type: TASK_TYPE, task: TASK_NAME }, folder, TASK_NAME, EXT_ID, exec);
+		const task = new vscode.Task(
+			{ type: TASK_TYPE, task: label, action: key },
+			folder,
+			label,
+			EXT_ID,
+			exec
+		);
 
 		task.presentationOptions = {
 			reveal: vscode.TaskRevealKind.Always,
@@ -133,24 +187,19 @@ function activate(context) {
 			clear: false,
 			showReuseMessage: true
 		};
-
-		// Task terminal 的顯示名稱（presentationOptions 不能直接改 terminal 名）
-		// 但我們可以用 group / dedicated panel 讓它固定在一個面板。
-		// 如果你真的要 terminal 名稱固定，通常要用 createTerminal；但那會失去「偵測結束」的可靠性。
-		// 這裡以「可靠偵測結束」為主。
 		task.detail = `${terminalName} (${pm} ${cmdArgs.join(' ')})`;
 
 		return task;
 	};
 
-	const startBuild = async () => {
+	const startTask = async (key) => {
 		const ok = ensureButtonVisibilityAndFolder();
 		if (!ok) {
-			vscode.window.showWarningMessage('目前 workspace 找不到 package.json，因此不顯示 Run Build。請先用 VS Code 開啟前端專案資料夾。');
+			vscode.window.showWarningMessage('No package.json found in the current workspace.');
 			return;
 		}
 
-		if (state.running) {
+		if (state[key].running) {
 			render();
 			return;
 		}
@@ -158,69 +207,79 @@ function activate(context) {
 		const folder = state.folder;
 		if (!folder) return;
 
-		const task = buildTask(folder);
-
-		// 註：executeTask 會回傳 TaskExecution（你可以 terminate）
+		const task = buildTask(folder, key);
 		const exec = await vscode.tasks.executeTask(task);
-		state.running = true;
-		state.runningExecution = exec;
+		state[key].running = true;
+		state[key].runningExecution = exec;
 		render();
 	};
 
-	const stopBuild = async () => {
-		if (!state.running) {
+	const stopTask = async (key) => {
+		if (!state[key].running) {
 			render();
 			return;
 		}
 
-		// 優先 terminate 我們記錄到的那個 execution
 		try {
-			if (state.runningExecution) {
-				state.runningExecution.terminate();
+			if (state[key].runningExecution) {
+				state[key].runningExecution.terminate();
 			} else {
-				// fallback：找同類 task execution 終止
-				const hit = vscode.tasks.taskExecutions.find((e) => e.task?.definition?.type === TASK_TYPE);
+				const hit = vscode.tasks.taskExecutions.find((e) => {
+					const definition = e.task?.definition;
+					return definition?.type === TASK_TYPE && definition?.action === key;
+				});
 				if (hit) hit.terminate();
 			}
 		} finally {
-			// 真正的 running 狀態會在 onDidEndTaskProcess 事件同步修正
-			// 這裡先樂觀更新 UI
-			state.running = false;
-			state.runningExecution = null;
+			state[key].running = false;
+			state[key].runningExecution = null;
 			render();
 		}
 	};
 
-	const runCmd = vscode.commands.registerCommand(`${EXT_ID}.runBuild`, startBuild);
-	const stopCmd = vscode.commands.registerCommand(`${EXT_ID}.stopBuild`, stopBuild);
+	const runBuildCmd = vscode.commands.registerCommand(ACTIONS.build.runCommand, () => startTask('build'));
+	const stopBuildCmd = vscode.commands.registerCommand(ACTIONS.build.stopCommand, () => stopTask('build'));
+	const runDevCmd = vscode.commands.registerCommand(ACTIONS.dev.runCommand, () => startTask('dev'));
+	const stopDevCmd = vscode.commands.registerCommand(ACTIONS.dev.stopCommand, () => stopTask('dev'));
 
-	// ✅ 偵測 build 結束：Task 結束事件
 	const endSub = vscode.tasks.onDidEndTaskProcess((e) => {
-		const isOurTask = e.execution?.task?.definition?.type === TASK_TYPE;
-		if (!isOurTask) return;
+		const key = e.execution?.task?.definition?.action;
+		if (!ACTIONS[key]) return;
 
-		state.running = false;
-		state.runningExecution = null;
+		state[key].running = false;
+		state[key].runningExecution = null;
 		render();
 	});
 
-	// ✅ 只在 package.json 存在時顯示：監聽 workspace / editor / 檔案變動
 	const folderChangeSub = vscode.workspace.onDidChangeWorkspaceFolders(() => render());
 	const editorChangeSub = vscode.window.onDidChangeActiveTextEditor(() => render());
-
-	// 如果使用者新建/刪除 package.json（或切換分支），也會反映
+	const packageJsonWatcher = vscode.workspace.createFileSystemWatcher('**/package.json');
+	const packageJsonChangeSub = packageJsonWatcher.onDidChange(() => render());
 	const fsSub = vscode.workspace.onDidCreateFiles(() => render());
 	const fsSub2 = vscode.workspace.onDidDeleteFiles(() => render());
 	const fsSub3 = vscode.workspace.onDidRenameFiles(() => render());
-
-	// ✅ 設定變動立即更新（packageManager/script/args/terminalName）
 	const cfgSub = vscode.workspace.onDidChangeConfiguration((ev) => {
 		if (ev.affectsConfiguration(EXT_ID)) render();
 	});
 
 	render();
 
-	context.subscriptions.push(btn, runCmd, stopCmd, endSub, folderChangeSub, editorChangeSub, fsSub, fsSub2, fsSub3, cfgSub);
+	context.subscriptions.push(
+		...Object.values(buttons),
+		runBuildCmd,
+		stopBuildCmd,
+		runDevCmd,
+		stopDevCmd,
+		endSub,
+		folderChangeSub,
+		editorChangeSub,
+		packageJsonWatcher,
+		packageJsonChangeSub,
+		fsSub,
+		fsSub2,
+		fsSub3,
+		cfgSub
+	);
 }
 
 function deactivate() {}
